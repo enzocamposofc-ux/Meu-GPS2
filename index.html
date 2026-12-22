@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>GPS Night</title>
+<meta name="robots" content="noindex">
 <meta name="theme-color" content="#101a26">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
@@ -30,7 +31,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 #poi{bottom:calc(344px + env(safe-area-inset-bottom,0px));color:#4ade80;border-right-color:#4ade80}
 #spd{position:fixed;left:10px;bottom:calc(170px + env(safe-area-inset-bottom,0px));z-index:4;padding:8px 14px;font-size:15px;color:var(--mut)}
 #spd b{font-size:30px;color:var(--ye);margin-right:4px}
-#sheet{position:fixed;left:0;right:0;bottom:0;z-index:5;max-width:560px;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:5;max-width:560px;max-height:72vh;overflow:auto;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px))}
 #sheet h2{margin:0;font-size:24px}#sheet p{margin:2px 0 10px;color:var(--mut)}
 .row{display:flex;gap:8px;margin-top:10px}.row button{flex:1;padding:12px;font-weight:700;font-size:18px;border:1px solid var(--cy)}
 .row .go{background:var(--ye);color:#101a26;border-color:var(--ye)}
@@ -225,7 +226,37 @@ function pick(c,name,sub){
 
 /* ---------- painéis ---------- */
 function sheet(h){const s=$('#sheet');s.classList.remove('zone');s.innerHTML=h||'';s.hidden=!h}
-function place(){sheet(`<h2>${esc(dest.name)}</h2><p>${esc(dest.sub||'')}</p><div class="row"><button class="go" onclick="plan()">Como chegar</button><button onclick="clearAll()">Fechar</button></div>`)}
+function place(){sheet(`<h2>${esc(dest.name)}</h2><p>${esc(dest.sub||'')}</p><div id="det"></div><div class="row"><button class="go" onclick="plan()">Como chegar</button><button onclick="details()">Detalhes</button><button onclick="clearAll()">Fechar</button></div>`)}
+/* ---------- detalhes do local (TomTom Search + Points of Interest) ---------- */
+async function tf(u){const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status+(r.status===403?' (a chave não tem acesso a este serviço)':''));return r.json()}
+async function details(){
+ if(!tt){tt=(prompt('Cole sua chave gratuita da TomTom (developer.tomtom.com):')||'').trim();if(!tt)return;try{localStorage.setItem('tt_key',tt)}catch{}}
+ const el=$('#det');el.textContent='Buscando detalhes…';
+ const K=encodeURIComponent(tt),[lng,lat]=dest.c;let out='';
+ try{
+  const s=await tf(`https://api.tomtom.com/search/2/search/${encodeURIComponent(dest.name)}.json?key=${K}&lat=${lat}&lon=${lng}&radius=250&limit=3&language=pt-BR&idxSet=POI&openingHours=nextSevenDays`);
+  const r=(s.results||[])[0];if(!r)throw new Error('lugar não encontrado na base da TomTom');
+  const p=r.poi||{},t=p.openingHours&&p.openingHours.timeRanges&&p.openingHours.timeRanges[0],z=n=>String(n).padStart(2,'0');
+  const site=p.url?(/^https?:/.test(p.url)?p.url:'https://'+p.url):'';
+  if(r.address&&r.address.freeformAddress)out+=`<p>${esc(r.address.freeformAddress)}</p>`;
+  if(p.phone)out+=`<p>Tel: <a href="tel:${esc(p.phone.replace(/[^+\d]/g,''))}" style="color:var(--cy)">${esc(p.phone)}</a></p>`;
+  if(site)out+=`<p><a href="${esc(site)}" target="_blank" rel="noopener" style="color:var(--cy)">Site</a></p>`;
+  if(t&&t.startTime&&t.endTime)out+=`<p>Hoje: ${z(t.startTime.hour)}:${z(t.startTime.minute)} às ${z(t.endTime.hour)}:${z(t.endTime.minute)}</p>`;
+  const pd=[].concat((r.dataSources||{}).poiDetails||[])[0];
+  if(pd&&pd.id){
+   try{
+    const d=await tf(`https://api.tomtom.com/search/2/poiDetails.json?key=${K}&id=${encodeURIComponent(pd.id)}`);
+    dbg('poiDetails: '+JSON.stringify(d).slice(0,300));
+    const rt=d.rating||{},v=rt.value??rt.ratingValue??rt.score??rt.averageRating??Object.values(rt).find(x=>typeof x==='number'&&x>0&&x<=5),n=rt.totalRatings??rt.count;
+    if(v)out+=`<p>★ ${esc(v)}${n?` · ${esc(n)} avaliações`:''}</p>`;
+    const rv=d.reviews&&d.reviews[0]&&d.reviews[0].text;if(rv)out+=`<p><i>“${esc(rv.slice(0,160))}${rv.length>160?'…':''}”</i></p>`;
+    const pid=d.photos&&d.photos[0]&&d.photos[0].id;
+    if(pid)out=`<img alt="Foto do local" style="width:100%;max-height:150px;object-fit:cover;margin:6px 0" src="https://api.tomtom.com/search/2/poiPhoto?key=${K}&id=${encodeURIComponent(pid)}&width=480&height=270">`+out;
+   }catch(e){dbg('detalhes TomTom: '+e.message,1);out+='<p>Avaliações e fotos indisponíveis (plano sem acesso ou local sem dados).</p>'}
+  }else out+='<p>Sem avaliações ou fotos para este local.</p>';
+  el.innerHTML=out+'<p><small>Fonte: TomTom</small></p>';
+ }catch(e){dbg('detalhes: '+e.message,1);el.textContent='Não consegui buscar detalhes: '+e.message}
+}
 function drawStops(){
  stopMk.forEach(m=>m.remove());
  stopMk=stops.map((w,i)=>{const el=document.createElement('div');el.className='stp';el.textContent=i+1;return new maplibregl.Marker({element:el}).setLngLat(w.c).addTo(map)});
