@@ -97,7 +97,7 @@ road('hwy',['motorway','trunk'],C.hwy,W(6,.8,16,16)),
 ]};
 
 /* ---------- estado ---------- */
-let me=null,dest=null,R=null,mode='car',nav=false,follow=true,si=0,spoken={},lastRR=0,off=0,lock=null,inZone=false,zc=null,zb=null,zt,RAD=[],alerted=new Set(),rc=null,rr=0,warned=false,failed=false;
+let me=null,dest=null,R=null,mode='car',nav=false,follow=true,si=0,spoken={},lastRR=0,off=0,lock=null,inZone=false,zc=null,zb=null,zt,RAD=[],alerted=new Set(),rc=null,rr=0,warned=false,failed=false,fmode='north',rf;
 dbg('maplibre '+(typeof maplibregl==='undefined'?'NÃO CARREGOU':(maplibregl.version||'ok'))+' · '+location.protocol+' · '+navigator.userAgent.slice(0,70));
 const map=new maplibregl.Map({container:'map',style,center:[-46.64,-23.55],zoom:12,maxPitch:70,attributionControl:{compact:true,customAttribution:'© OpenStreetMap · OpenFreeMap · Radares: Pardal · OpenStreetMap (ODbL) e fontes abertas'}});
 const pin=new maplibregl.Marker({color:'#ffe600'});
@@ -130,7 +130,7 @@ function initLayers(){
  inited=ok;if(ok)dbg('camadas prontas (zonas, rota, radares)');
 }
 map.on('style.load',initLayers);map.on('load',initLayers);
-map.on('dragstart',e=>{if(e.originalEvent)follow=false});
+map.on('dragstart',e=>{if(!e.originalEvent)return;follow=false;setBtn();clearTimeout(rf);if(nav)rf=setTimeout(()=>{follow=true;setBtn();followMe(true)},12000)});
 map.on('error',e=>{const er=e.error||{};dbg('mapa'+(e.sourceId?' ['+e.sourceId+']':'')+': '+(er.message||'falha')+(er.status?' (HTTP '+er.status+')':''),1)});
 $('#dbgb').onclick=()=>{const d=$('#dbg');d.hidden=!d.hidden};$('#dbg').onclick=ev=>ev.currentTarget.hidden=true;
 $('#rb').onclick=()=>{let a='';try{a=localStorage.getItem('radar_url')||''}catch{}const u=prompt('Link direto (raw) do radares.geojson. Deixe vazio para usar o padrão:',a);if(u===null)return;try{localStorage.setItem('radar_url',u.trim())}catch{}loadRadars(true)};
@@ -138,11 +138,14 @@ $('#rb').onclick=()=>{let a='';try{a=localStorage.getItem('radar_url')||''}catch
 /* ---------- GPS ---------- */
 navigator.geolocation?.watchPosition(p=>{
  const first=!me,h=p.coords.heading;
- me={c:[p.coords.longitude,p.coords.latitude],h:Number.isFinite(h)?h:null};
+ const prev=me,nc=[p.coords.longitude,p.coords.latitude];
+ let hh=Number.isFinite(h)?h:null;
+ if(hh==null&&prev)hh=hav(prev.c,nc)>8?brg(prev.c,nc):prev.h;
+ me={c:nc,h:hh};
  mk.setLngLat(me.c).addTo(map);
  if(Number.isFinite(p.coords.speed)){$('#spd').hidden=false;$('#spd b').textContent=Math.round(p.coords.speed*3.6)}if(me.h!=null)mk.setRotation(me.h);
- if(first)map.flyTo({center:me.c,zoom:15});
- if(nav)tick();
+ if(first){follow=true;fmode='north';setBtn();map.flyTo({center:me.c,zoom:16})}
+ if(nav)tick();else if(follow&&!first)followMe();
 },()=>toast('GPS indisponível. Permita a localização no navegador.'),{enableHighAccuracy:true,maximumAge:2000});
 const TT_STYLE='relative0-dark';let tt='',ttOn=false;
 try{tt=localStorage.getItem('tt_key')||''}catch{}
@@ -157,7 +160,24 @@ function trafficToggle(){
  $('#tt').style.borderRightColor=ttOn?'#ffe600':'';toast(ttOn?'Trânsito ao vivo ligado':'Trânsito desligado');
 }
 $('#tt').onclick=trafficToggle;
-$('#loc').onclick=()=>{follow=true;if(me)map.flyTo({center:me.c,zoom:Math.max(map.getZoom(),15)});else toast('Aguardando sinal de GPS…')};
+function keepAwake(){try{if(!lock)navigator.wakeLock?.request('screen').then(l=>{lock=l;l.addEventListener('release',()=>{lock=null})}).catch(()=>{})}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&follow)keepAwake()});
+function setBtn(){const b=$('#loc');b.textContent=!follow?'GPS':(nav||fmode==='head'?'▲':'N');b.style.borderRightColor=follow?'#ffe600':'';if(follow)keepAwake()}
+function followMe(snap){
+ if(!follow||!me)return;
+ const head=nav||fmode==='head',o={center:me.c,duration:900,essential:true,padding:{top:head?220:0},bearing:head?(me.h!=null?me.h:map.getBearing()):0};
+ if(snap){o.zoom=head?17:Math.max(map.getZoom(),16);o.pitch=head?55:0}
+ map.easeTo(o);
+}
+$('#loc').onclick=()=>{
+ if(!me)return toast('Aguardando sinal de GPS…');
+ clearTimeout(rf);
+ if(!follow){follow=true;fmode=nav?'head':'north'}
+ else if(!nav&&fmode==='north')fmode='head';
+ else if(!nav)follow=false;
+ setBtn();
+ if(follow){followMe(true);toast(nav||fmode==='head'?'Seguindo o carro (mapa gira com a direção)':'Seguindo o carro (norte para cima)')}else toast('Mapa livre');
+};
 $('#tilt').onclick=()=>map.easeTo({pitch:map.getPitch()>10?0:55,bearing:map.getPitch()>10?0:map.getBearing()});
 
 /* ---------- busca (Photon) e toque no mapa ---------- */
@@ -169,7 +189,7 @@ async function search(q){
  }catch{toast('Falha na busca. Verifique a conexão.')}
 }
 map.on('click',async e=>{
- if(nav)return;const c=[e.lngLat.lng,e.lngLat.lat];
+ if(nav)return;follow=false;setBtn();const c=[e.lngLat.lng,e.lngLat.lat];
  const rd=map.queryRenderedFeatures(e.point,{layers:['radar-sym']})[0];if(rd)return radarCard(rd.properties);
  const z=map.queryRenderedFeatures(e.point,{layers:['zone-fill']})[0];if(z)return zoneCard(z,c);
  pick(c,'Local marcado','');
@@ -200,6 +220,7 @@ async function plan(m=mode){
   if(!j.routes?.length)throw new Error('sem rota: '+(j.code||'resposta vazia'));
   R=j.routes[0];map.getSource('route').setData({type:'Feature',geometry:R.geometry});
   if(nav){si=0;spoken={};return}
+  follow=false;setBtn();
   const g=R.geometry.coordinates;map.fitBounds(g.reduce((b,c)=>b.extend(c),new maplibregl.LngLatBounds(g[0],g[0])),{padding:{top:100,bottom:300,left:40,right:40},pitch:0,bearing:0});
   showRoute();
  }catch(e){dbg('rota: '+(e&&e.message||e),1);toast('Não foi possível traçar a rota.')}
@@ -305,14 +326,14 @@ const brg=(a,b)=>{const r=Math.PI/180,y=Math.sin((b[0]-a[0])*r)*Math.cos(b[1]*r)
 
 /* ---------- navegação ---------- */
 async function start(){
- nav=true;follow=true;si=0;spoken={};
+ nav=true;follow=true;fmode='head';setBtn();si=0;spoken={};
  $('#top').hidden=true;$('#banner').hidden=false;
- try{lock=await navigator.wakeLock?.request('screen')}catch{}
+ keepAwake();
  sheet(`<div class="big" id="eta"></div><div class="row"><button onclick="stop()">Encerrar</button></div>`);
- tick();
+ tick();followMe(true);
 }
 function stop(){
- nav=false;lock?.release?.();speechSynthesis?.cancel();
+ nav=false;fmode='north';setBtn();clearTimeout(rf);speechSynthesis?.cancel();
  $('#top').hidden=false;$('#banner').hidden=true;
  map.easeTo({pitch:0,bearing:0,padding:{top:0}});
  R?showRoute():sheet('');
@@ -338,7 +359,7 @@ function tick(){
  const dev=R.geometry.coordinates.reduce((m,c)=>Math.min(m,hav(me.c,c)),1e9);
  off=dev>70?off+1:0;
  if(off>=3&&Date.now()-lastRR>15000){lastRR=Date.now();off=0;say('Recalculando');plan()}
- if(follow)map.easeTo({center:me.c,bearing:me.h??map.getBearing(),zoom:17,pitch:55,padding:{top:220},duration:900});
+ followMe();
 }
 </script>
 </body>
