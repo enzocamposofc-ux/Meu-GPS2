@@ -23,7 +23,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 #res b{display:block}#res span{color:var(--mut);font-size:15px}
 .fab{position:fixed;right:10px;z-index:4;width:48px;height:48px;background:var(--panel);border-right:3px solid var(--cy);font-weight:700;font-size:15px}
 #loc{bottom:calc(170px + env(safe-area-inset-bottom,0px))}#tilt{bottom:calc(228px + env(safe-area-inset-bottom,0px))}#tt{bottom:calc(286px + env(safe-area-inset-bottom,0px))}
-#dbgb{top:calc(70px + env(safe-area-inset-top,0px));width:34px;height:34px;font-size:14px}
+#dbgb{top:calc(70px + env(safe-area-inset-top,0px))}#rb{top:calc(112px + env(safe-area-inset-top,0px))}#dbgb,#rb{width:34px;height:34px;font-size:14px}
 #dbg{position:fixed;left:8px;right:8px;bottom:8px;max-height:46vh;overflow:auto;margin:0;z-index:9;background:rgba(5,10,16,.96);color:#9fe8ff;border:1px solid var(--cy);padding:10px;font:12px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
 #spd{position:fixed;left:10px;bottom:calc(170px + env(safe-area-inset-bottom,0px));z-index:4;padding:8px 14px;font-size:15px;color:var(--mut)}
 #spd b{font-size:30px;color:var(--ye);margin-right:4px}
@@ -59,6 +59,7 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--cy)}ol{margin:6px 0 0;
 <div id="sheet" class="panel" hidden></div>
 <div id="toast" hidden></div>
 <button class="fab" id="dbgb" aria-label="Diagnóstico">i</button>
+<button class="fab" id="rb" aria-label="Fonte dos radares">R</button>
 <pre id="dbg" hidden></pre>
 <script>
 const LOG=[];
@@ -97,8 +98,8 @@ road('hwy',['motorway','trunk'],C.hwy,W(6,.8,16,16)),
 
 /* ---------- estado ---------- */
 let me=null,dest=null,R=null,mode='car',nav=false,follow=true,si=0,spoken={},lastRR=0,off=0,lock=null,inZone=false,zc=null,zb=null,zt,RAD=[],alerted=new Set(),rc=null,rr=0,warned=false,failed=false;
-dbg('maplibre '+(typeof maplibregl==='undefined'?'NÃO CARREGOU':maplibregl.version)+' · '+location.protocol+' · '+navigator.userAgent.slice(0,70));
-const map=new maplibregl.Map({container:'map',style,center:[-46.64,-23.55],zoom:12,maxPitch:70,attributionControl:{compact:true,customAttribution:'© OpenStreetMap · OpenFreeMap · Radares: Pardal (murkiriel)'}});
+dbg('maplibre '+(typeof maplibregl==='undefined'?'NÃO CARREGOU':(maplibregl.version||'ok'))+' · '+location.protocol+' · '+navigator.userAgent.slice(0,70));
+const map=new maplibregl.Map({container:'map',style,center:[-46.64,-23.55],zoom:12,maxPitch:70,attributionControl:{compact:true,customAttribution:'© OpenStreetMap · OpenFreeMap · Radares: Pardal · OpenStreetMap (ODbL) e fontes abertas'}});
 const pin=new maplibregl.Marker({color:'#ffe600'});
 const meEl=Object.assign(document.createElement('div'),{className:'me',innerHTML:'<i></i>'});
 const mk=new maplibregl.Marker({element:meEl,rotationAlignment:'map',pitchAlignment:'map'});
@@ -123,7 +124,7 @@ function initLayers(){
  try{
  map.addImage('radar',mkRadar('#ffb000','#2a1a05'),{pixelRatio:2});map.addImage('radar2',mkRadar('#7fa6bd','#101a26'),{pixelRatio:2});
  map.addSource('radars',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
- map.addLayer({id:'radar-sym',type:'symbol',source:'radars',minzoom:10,layout:{'icon-image':['case',['get','ver'],'radar','radar2'],'icon-size':.75,'icon-allow-overlap':true,'text-field':['case',['>',['get','vel'],0],['concat',['to-string',['get','vel']],' km/h'],''],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':[0,1.8],'text-optional':true},paint:{'text-color':'#ffc247','text-halo-color':'#101a26','text-halo-width':1.6}});
+ map.addLayer({id:'radar-sym',type:'symbol',source:'radars',minzoom:10,layout:{'icon-image':['case',['get','ver'],'radar','radar2'],'icon-size':.75,'icon-allow-overlap':true,'text-field':['case',['>',['get','vel'],0],['concat',['to-string',['get','vel']],' km/h'],['==',['get','kind'],'RED_LIGHT'],'semáforo',['==',['get','kind'],'SECTION'],'média',''],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':[0,1.8],'text-optional':true},paint:{'text-color':'#ffc247','text-halo-color':'#101a26','text-halo-width':1.6}});
  loadRadars();
  }catch(e){ok=false;dbg('radares: '+e.message,1)}
  inited=ok;if(ok)dbg('camadas prontas (zonas, rota, radares)');
@@ -132,6 +133,7 @@ map.on('style.load',initLayers);map.on('load',initLayers);
 map.on('dragstart',e=>{if(e.originalEvent)follow=false});
 map.on('error',e=>{const er=e.error||{};dbg('mapa'+(e.sourceId?' ['+e.sourceId+']':'')+': '+(er.message||'falha')+(er.status?' (HTTP '+er.status+')':''),1)});
 $('#dbgb').onclick=()=>{const d=$('#dbg');d.hidden=!d.hidden};$('#dbg').onclick=ev=>ev.currentTarget.hidden=true;
+$('#rb').onclick=()=>{let a='';try{a=localStorage.getItem('radar_url')||''}catch{}const u=prompt('Link direto (raw) do radares.geojson. Deixe vazio para usar o padrão:',a);if(u===null)return;try{localStorage.setItem('radar_url',u.trim())}catch{}loadRadars(true)};
 
 /* ---------- GPS ---------- */
 navigator.geolocation?.watchPosition(p=>{
@@ -223,6 +225,7 @@ function mkLock(){const s=64,c=document.createElement('canvas');c.width=c.height
 function mkHatch(){const s=16,c=document.createElement('canvas');c.width=c.height=s;const g=c.getContext('2d');
  g.strokeStyle='rgba(255,59,59,.4)';g.lineWidth=2;g.beginPath();g.moveTo(-2,s+2);g.lineTo(s+2,-2);g.moveTo(-2,2);g.lineTo(2,-2);g.moveTo(s-2,s+2);g.lineTo(s+2,s-2);g.stroke();
  return g.getImageData(0,0,s,s)}
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 const toGeo=j=>typeof osmtogeojson==='function'?osmtogeojson(j):{type:'FeatureCollection',features:j.elements.flatMap(e=>{
  const ring=m=>m.geometry&&m.geometry.map(p=>[p.lon,p.lat]);
  const ok=r=>r&&r.length>3&&r[0][0]===r[r.length-1][0]&&r[0][1]===r[r.length-1][1];
@@ -232,14 +235,21 @@ async function loadZones(){
  if(map.getZoom()<11)return;
  const b=map.getBounds();
  if(zb&&b.getWest()>=zb[0]&&b.getSouth()>=zb[1]&&b.getEast()<=zb[2]&&b.getNorth()<=zb[3])return;
- const dx=(b.getEast()-b.getWest())*.5,dy=(b.getNorth()-b.getSouth())*.5;
+ const dx=(b.getEast()-b.getWest())*.3,dy=(b.getNorth()-b.getSouth())*.3;
  const q=[b.getSouth()-dy,b.getWest()-dx,b.getNorth()+dy,b.getEast()+dx];
  zb=[q[1],q[0],q[3],q[2]];const bb=q.join(',');
  try{
-  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(`[out:json][timeout:25];(way["landuse"="military"](${bb});relation["landuse"="military"](${bb});way["military"](${bb});relation["military"](${bb}););out geom;`)});
-  const g=toGeo(await r.json());g.features=g.features.filter(f=>/Polygon/.test(f.geometry.type));
+  const q2=`[out:json][timeout:25];(way["landuse"="military"](${bb});relation["landuse"="military"](${bb});way["military"](${bb});relation["military"](${bb}););out geom;`;
+  let j=null,last='';
+  for(const ep of OVERPASS){
+   try{const r=await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q2)});const t=await r.text();
+    if(!r.ok||t[0]!=='{')throw new Error('HTTP '+r.status);j=JSON.parse(t);break}
+   catch(e){last=ep.split('/')[2]+': '+(e.message||e)}
+  }
+  if(!j)throw new Error('servidores ocupados ('+last+')');
+  const g=toGeo(j);g.features=g.features.filter(f=>/Polygon/.test(f.geometry.type));
   map.getSource('zones').setData(g);
- }catch(e){zb=null;dbg('zonas restritas: '+(e&&e.message||e),1)}
+ }catch(e){dbg('zonas restritas: '+(e&&e.message||e),1);setTimeout(()=>{zb=null},60000)}
 }
 map.on('moveend',()=>{clearTimeout(zt);zt=setTimeout(loadZones,600)});
 function zoneCard(z,c){
@@ -249,12 +259,13 @@ function zoneCard(z,c){
 }
 
 /* ---------- radares (API pública do Bunda de Urso) ---------- */
-const RADAR_URLS=['https://cdn.jsdelivr.net/gh/murkiriel/pardal@main/Brasil/radares.geojson','https://cdn.jsdelivr.net/gh/murkiriel/pardal@master/Brasil/radares.geojson','https://raw.githubusercontent.com/murkiriel/pardal/main/Brasil/radares.geojson'];
+const radarUrls=()=>{let u='';try{u=localStorage.getItem('radar_url')||''}catch{}return[u,'./radares.geojson','https://cdn.jsdelivr.net/gh/murkiriel/pardal@main/Brasil/radares.geojson','https://raw.githubusercontent.com/murkiriel/pardal/main/Brasil/radares.geojson'].filter(Boolean)};
 function mkRadar(line,fill){const s=64,c=document.createElement('canvas');c.width=c.height=s;const g=c.getContext('2d');
  g.beginPath();for(let i=0;i<6;i++){const a=Math.PI/3*i-Math.PI/6;g.lineTo(32+28*Math.cos(a),32+28*Math.sin(a))}g.closePath();
  g.fillStyle=fill;g.fill();g.lineWidth=4;g.strokeStyle=line;g.stroke();
  g.fillStyle=line;g.font='bold 36px sans-serif';g.textAlign='center';g.fillText('!',32,45);
  return g.getImageData(0,0,s,s)}
+const KL={FIXED:'Radar fixo',RED_LIGHT:'Câmera de semáforo',SECTION:'Velocidade média (trecho)'},KT={RED_LIGHT:'Câmera de semáforo',SECTION:'Velocidade média'};
 function parseRadars(j){
  const arr=Array.isArray(j)?j:(j.features||j.radares||j.resultados||j.dados||j.items||j.data||Object.values(j).find(Array.isArray)||[]);
  if(arr[0])dbg('exemplo de radar: '+JSON.stringify(arr[0]).slice(0,280));
@@ -264,26 +275,26 @@ function parseRadars(j){
   let lat,lon;
   if(it.geometry&&it.geometry.coordinates){[lon,lat]=it.geometry.coordinates}
   else{const ks=Object.keys(f);lat=+f[ks.find(x=>/^lat/i.test(x))];lon=+f[ks.find(x=>/^(lon|lng)/i.test(x))]}
-  if(!Number.isFinite(lat)||!Number.isFinite(lon))return null;
-  const kv=Object.keys(f).find(x=>/veloc|limite|speed/i.test(x)&&+f[x]>0);
-  const vs=f.verificado??f.verificada,orig=String(f.origem??f.status??f.tipo_fonte??f.fonte??'');
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||f.active===false)return null;
+  const kv=Object.keys(f).find(x=>/veloc|limit|speed/i.test(x)&&+f[x]>0);
+  const vs=f.verificado??f.verificada,orig=String(f.origem??f.status??f.tipo_fonte??f.fonte??f.source??'');
   const ver=vs!==undefined?(vs===true||vs===1||vs==='1'||vs==='true'||vs==='sim'):!/colabor|n[aã]o.?verif|pendente|^osm$/i.test(orig);
-  const info=[f.tipo||f.tipo_equipamento,f.rodovia&&('Rodovia '+f.rodovia+(f.km?' km '+f.km:'')),f.sentido&&('Sentido '+f.sentido),f.municipio&&(f.municipio+(f.uf?'/'+f.uf:''))].filter(Boolean).join(' · ');
-  return{id:String(f.id??f.radar_id??it.id??lat+','+lon),c:[lon,lat],vel:kv?Math.round(+f[kv]):0,ver,info:info||'Equipamento de fiscalização eletrônica'};
+  const info=[KL[f.kind]||f.tipo||f.tipo_equipamento,f.rodovia&&('Rodovia '+f.rodovia+(f.km?' km '+f.km:'')),f.sentido&&('Sentido '+f.sentido),f.municipio&&(f.municipio+(f.uf?'/'+f.uf:'')),f.source&&('Fonte: '+f.source)].filter(Boolean).join(' · ');
+  return{id:String(f.id??f.radar_id??it.id??lat+','+lon),c:[lon,lat],vel:kv?Math.round(+f[kv]):0,ver,kind:f.kind,info:info||'Equipamento de fiscalização eletrônica'};
  }).filter(Boolean)}
 function idb(m,k,v){return new Promise(res=>{try{const q=indexedDB.open('gpsnight',1);q.onupgradeneeded=()=>q.result.createObjectStore('d');
  q.onsuccess=()=>{const st=q.result.transaction('d',m==='get'?'readonly':'readwrite').objectStore('d'),r=m==='get'?st.get(k):st.put(v,k);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)};q.onerror=()=>res(null)}catch{res(null)}})}
-function showRadars(list){RAD=list;dbg('radares carregados: '+list.length);map.getSource('radars').setData({type:'FeatureCollection',features:list.map(x=>({type:'Feature',geometry:{type:'Point',coordinates:x.c},properties:{id:x.id,vel:x.vel,ver:x.ver,info:x.info}}))})}
-async function loadRadars(){
- const c=await idb('get','radares');
+function showRadars(list){RAD=list;dbg('radares carregados: '+list.length);map.getSource('radars').setData({type:'FeatureCollection',features:list.map(x=>({type:'Feature',geometry:{type:'Point',coordinates:x.c},properties:{id:x.id,vel:x.vel,ver:x.ver,kind:x.kind||'',info:x.info}}))})}
+async function loadRadars(force){
+ const c=force?null:await idb('get','radares');
  if(c&&c.list&&c.list.length){showRadars(c.list);if(Date.now()-c.t<864e5)return}
- for(const u of RADAR_URLS){
+ for(const u of radarUrls()){
   try{
    const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);
    const list=parseRadars(await r.json());
    if(!list.length)throw new Error('formato não reconhecido');
    showRadars(list);idb('put','radares',{t:Date.now(),list});return;
-  }catch(e){dbg('radares: '+u.split('/')[2]+' falhou: '+(e&&e.message||e),1)}
+  }catch(e){dbg('radares: '+u.slice(0,70)+' falhou: '+(e&&e.message||e),1)}
  }
  if(!RAD.length)toast('Não consegui baixar os radares. Veja o console (F12).');
 }
@@ -314,7 +325,7 @@ function tick(){
  for(const r of RAD){
   if(Math.abs(r.c[1]-me.c[1])>.005||Math.abs(r.c[0]-me.c[0])>.006)continue;const d=hav(me.c,r.c);if(d>350||alerted.has(r.id))continue;
   if(me.h!=null&&Math.abs(((brg(me.c,r.c)-me.h+540)%360)-180)>60)continue;
-  alerted.add(r.id);say(`Radar à frente${r.vel?`, limite ${r.vel}`:''}, em ${Math.round(d/10)*10} metros`);toast('RADAR'+(r.vel?' · '+r.vel+' km/h':''));
+  alerted.add(r.id);say(`${KT[r.kind]||'Radar'} à frente${r.vel?`, limite ${r.vel}`:''}, em ${Math.round(d/10)*10} metros`);toast((KT[r.kind]||'RADAR').toUpperCase()+(r.vel?' · '+r.vel+' km/h':''));
  }
  const S=R.legs[0].steps;let n=S[Math.min(si+1,S.length-1)],d=hav(me.c,n.maneuver.location);
  if(n.maneuver.type==='arrive'&&d<30){say('Você chegou ao destino');toast('Você chegou ao destino');return stop()}
