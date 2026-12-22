@@ -1,0 +1,29 @@
+# Salve este arquivo no seu repositório como:
+# .github/workflows/atualizar-radares.yml
+name: Atualizar radares
+
+on:
+  schedule:
+    - cron: '0 9 * * *'   # todo dia às 09:00 UTC (06:00 em Brasília)
+  workflow_dispatch:       # permite rodar na mão pela aba Actions
+
+permissions:
+  contents: write
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar radares.geojson do projeto Pardal
+        run: |
+          git clone --depth 1 https://github.com/murkiriel/pardal /tmp/pardal
+          cp /tmp/pardal/Brasil/radares.geojson ./radares.geojson
+
+      - name: Salvar se mudou
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add radares.geojson
+          git diff --cached --quiet || (git commit -m "Atualiza radares" && git push)
