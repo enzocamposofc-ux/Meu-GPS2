@@ -6,6 +6,12 @@
 <title>GPS Night</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#101a26">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -24,7 +30,12 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 #res b{display:block}#res span{color:var(--mut);font-size:15px}
 .fab{position:fixed;right:10px;z-index:4;width:48px;height:48px;background:var(--panel);border-right:3px solid var(--cy);font-weight:700;font-size:15px}
 #loc{bottom:calc(170px + env(safe-area-inset-bottom,0px))}#tilt{bottom:calc(228px + env(safe-area-inset-bottom,0px))}#tt{bottom:calc(286px + env(safe-area-inset-bottom,0px))}
-#dbgb{top:calc(70px + env(safe-area-inset-top,0px))}#rb{top:calc(112px + env(safe-area-inset-top,0px))}#dbgb,#rb{width:34px;height:34px;font-size:14px}
+#dbgb{top:calc(70px + env(safe-area-inset-top,0px))}#rb{top:calc(112px + env(safe-area-inset-top,0px))}#vzb{top:calc(154px + env(safe-area-inset-top,0px))}
+#dbgb,#rb,#vzb{width:34px;height:34px;font-size:14px}
+#vz{position:fixed;left:10px;right:10px;top:calc(60px + env(safe-area-inset-top,0px));z-index:8;max-width:420px;padding:14px 16px}
+#vz h2{margin:0 0 6px;font-size:22px}#vz label{display:block;margin:8px 0;color:var(--mut)}
+#vz select{width:100%;padding:8px;background:#0c1622;color:var(--tx);border:1px solid #1d3347;font:inherit}
+#vz input[type=range]{width:100%}#vz p{margin:6px 0;font-size:15px;color:var(--mut)}
 #dbg{position:fixed;left:8px;right:8px;bottom:8px;max-height:46vh;overflow:auto;margin:0;z-index:9;background:rgba(5,10,16,.96);color:#9fe8ff;border:1px solid var(--cy);padding:10px;font:12px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
 .stp{width:26px;height:26px;border-radius:50%;background:#101a26;border:2px solid #ffe600;color:#ffe600;font:700 15px/22px Rajdhani,sans-serif;text-align:center;box-shadow:0 0 10px #ffe600}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips span{border:1px solid #ffe600;padding:2px 8px;font-size:15px}.chips button{color:var(--ye);padding:0 4px;font-size:18px}
@@ -65,6 +76,8 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--cy)}ol{margin:6px 0 0;
 <div id="toast" hidden></div>
 <button class="fab" id="dbgb" aria-label="Diagnóstico">i</button>
 <button class="fab" id="rb" aria-label="Fonte dos radares">R</button>
+<button class="fab" id="vzb" aria-label="Voz do GPS">🔊</button>
+<div id="vz" class="panel" hidden></div>
 <pre id="dbg" hidden></pre>
 <script>
 const LOG=[];
@@ -77,7 +90,32 @@ const km=m=>m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(m<10000?1:0)+' km';
 const mins=s=>{s=Math.max(1,Math.round(s/60));return s<60?s+' min':Math.floor(s/60)+' h '+(s%60)+' min'};
 const hav=(a,b)=>{const r=Math.PI/180,x=(b[1]-a[1])*r,y=(b[0]-a[0])*r,h=Math.sin(x/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin(y/2)**2;return 12742000*Math.asin(Math.sqrt(h))};
 let toastT;const toast=t=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3500)};
-const say=t=>{try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='pt-BR';speechSynthesis.speak(u)}catch{}};
+let VZ={name:'',rate:1,pitch:1,clips:true},AV={},VMAP={},curA=null;
+try{Object.assign(VZ,JSON.parse(localStorage.getItem('voz')||'{}'))}catch{}
+const CK=['d50','d100','d150','d200','dir','esq','leve_dir','leve_esq','fechado_dir','fechado_esq','frente','retorno','rotatoria','manter_dir','manter_esq','chegou','parada','recalculando','zona','radar','semaforo','media','acima_limite','radar_30','radar_40','radar_50','radar_60','radar_70','radar_80','radar_90','radar_100','radar_110','radar_120'];
+const probeClips=async()=>{
+ if(!VZ.clips)return;
+ try{const r=await fetch('voz/vozes.json');if(r.ok)VMAP=await r.json()}catch{}
+ await Promise.all(CK.map(k=>VMAP[k]?(AV[k]=true):fetch('voz/'+k+'.mp3',{method:'HEAD'}).then(r=>{AV[k]=r.ok}).catch(()=>{AV[k]=false})));
+};
+function toClips(t){
+ let d='',m=t;const mm=t.match(/^Em (\d+) metros?, (.*)$/);
+ if(mm){const n=+mm[1];d='d'+[50,100,150,200].reduce((a,b)=>Math.abs(b-n)<Math.abs(a-n)?b:a);m=mm[2]}
+ const rl=m.match(/^Radar à frente, limite (\d+)/);
+ const k=/chegou ao destino/.test(m)?'chegou':/chegou à parada|Parada conclu/.test(m)?'parada':/^Recalculando/.test(m)?'recalculando':/área restrita/i.test(m)?'zona':/Night City/.test(m)?'acima_limite':/^Radar à frente/.test(m)?(rl&&AV['radar_'+rl[1]]?'radar_'+rl[1]:'radar'):/^Câmera de semáforo/.test(m)?'semaforo':/^Velocidade média/.test(m)?'media':/retorno/.test(m)?'retorno':/rotat/.test(m)?'rotatoria':/fechado à direita/.test(m)?'fechado_dir':/fechado à esquerda/.test(m)?'fechado_esq':/levemente à direita/.test(m)?'leve_dir':/levemente à esquerda/.test(m)?'leve_esq':/Mantenha-se à direita/.test(m)?'manter_dir':/Mantenha-se à esquerda/.test(m)?'manter_esq':/à direita/.test(m)?'dir':/à esquerda/.test(m)?'esq':/em frente|^Siga/.test(m)?'frente':'';
+ return k?(d?[d,k]:[k]):null;
+}
+function tts(t){
+ try{const u=new SpeechSynthesisUtterance(t),v=VZ.name&&speechSynthesis.getVoices().find(x=>x.name===VZ.name);
+ u.lang=v?v.lang:'pt-BR';if(v)u.voice=v;u.rate=VZ.rate;u.pitch=VZ.pitch;speechSynthesis.speak(u)}catch{}
+}
+function playSeq(q,i,t){if(i>=q.length){curA=null;return}const a=new Audio(VMAP[q[i]]||'voz/'+q[i]+'.mp3');curA=a;a.onended=()=>playSeq(q,i+1,t);a.play().catch(()=>{curA=null;tts(t)})}
+function say(t){
+ try{speechSynthesis.cancel();if(curA){curA.pause();curA=null}}catch{}
+ const q=VZ.clips&&toClips(t);
+ if(q&&q.every(k=>AV[k]))playSeq(q,0,t);else tts(t);
+}
+probeClips();
 
 /* ---------- estilo do mapa (fundo azul-marinho, ruas ciano, prédios vermelhos) ---------- */
 const C={bg:'#131d2a',park:'#1d2a36',land:'#19242f',water:'#0b121b',minor:'#2386b8',major:'#2a9fd6',hwy:'#5cc4ee',path:'#1c5f82',bld:'#8a2c28',txt:'#cdeeff',halo:'#101a26'};
@@ -102,7 +140,7 @@ road('hwy',['motorway','trunk'],C.hwy,W(6,.8,16,16)),
 ]};
 
 /* ---------- estado ---------- */
-let me=null,dest=null,R=null,mode='car',nav=false,follow=true,si=0,spoken={},lastRR=0,off=0,lock=null,inZone=false,zc=null,zb=null,zt,RAD=[],alerted=new Set(),rc=null,rr=0,warned=false,failed=false,fmode='north',rf,stops=[],addingStop=false,stopMk=[],poiOn=true;
+let me=null,dest=null,R=null,mode='car',nav=false,follow=true,si=0,spoken={},lastRR=0,off=0,lock=null,inZone=false,zc=null,zb=null,zt,RAD=[],alerted=new Set(),rc=null,rr=0,warned=false,failed=false,fmode='north',rf,stops=[],addingStop=false,stopMk=[],poiOn=true,spdKmh=null,overW=new Set();
 dbg('maplibre '+(typeof maplibregl==='undefined'?'NÃO CARREGOU':(maplibregl.version||'ok'))+' · '+location.protocol+' · '+navigator.userAgent.slice(0,70));
 const map=new maplibregl.Map({container:'map',style,center:[-46.64,-23.55],zoom:12,maxPitch:70,attributionControl:{compact:true,customAttribution:'© OpenStreetMap · OpenFreeMap · Radares: Pardal · OpenStreetMap (ODbL) e fontes abertas'}});
 const pin=new maplibregl.Marker({color:'#ffe600'});
@@ -153,6 +191,7 @@ navigator.geolocation?.watchPosition(p=>{
  if(hh==null&&prev)hh=hav(prev.c,nc)>8?brg(prev.c,nc):prev.h;
  me={c:nc,h:hh};
  mk.setLngLat(me.c).addTo(map);
+ spdKmh=Number.isFinite(p.coords.speed)?p.coords.speed*3.6:null;
  if(Number.isFinite(p.coords.speed)){$('#spd').hidden=false;$('#spd b').textContent=Math.round(p.coords.speed*3.6)}if(me.h!=null)mk.setRotation(me.h);
  if(first){follow=true;fmode='north';setBtn();map.flyTo({center:me.c,zoom:16})}
  if(nav)tick();else if(follow&&!first)followMe();
@@ -257,6 +296,22 @@ async function details(){
   el.innerHTML=out+'<p><small>Fonte: TomTom</small></p>';
  }catch(e){dbg('detalhes: '+e.message,1);el.textContent='Não consegui buscar detalhes: '+e.message}
 }
+function openVoice(){
+ const vs=(speechSynthesis.getVoices()||[]).filter(v=>/^pt/i.test(v.lang));
+ $('#vz').innerHTML=`<h2>Voz do GPS</h2>
+ <label>Voz do sistema<select id="vzs"><option value="">Padrão do sistema</option>${vs.map(v=>`<option value="${esc(v.name)}"${v.name===VZ.name?' selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></label>
+ <label>Velocidade<input id="vzr" type="range" min=".7" max="1.5" step=".05" value="${VZ.rate}"></label>
+ <label>Tom<input id="vzt" type="range" min=".5" max="1.5" step=".05" value="${VZ.pitch}"></label>
+ <label><input id="vzc" type="checkbox"${VZ.clips?' checked':''}> Usar minhas gravações da pasta voz/</label>
+ <p>Gravações encontradas: ${CK.filter(k=>AV[k]).length} de ${CK.length}</p>
+ <div class="row"><button class="go" onclick="vzTest()">Testar</button><button onclick="vzClose()">Fechar</button></div>`;
+ $('#vz').hidden=false;
+}
+function vzRead(){VZ.name=$('#vzs').value;VZ.rate=+$('#vzr').value;VZ.pitch=+$('#vzt').value;VZ.clips=$('#vzc').checked;try{localStorage.setItem('voz',JSON.stringify(VZ))}catch{}}
+async function vzTest(){vzRead();await probeClips();say('Em 200 metros, Vire à direita')}
+async function vzClose(){vzRead();await probeClips();$('#vz').hidden=true}
+$('#vzb').onclick=()=>$('#vz').hidden?openVoice():vzClose();
+try{speechSynthesis.addEventListener('voiceschanged',()=>{if(!$('#vz').hidden)openVoice()})}catch{}
 function drawStops(){
  stopMk.forEach(m=>m.remove());
  stopMk=stops.map((w,i)=>{const el=document.createElement('div');el.className='stp';el.textContent=i+1;return new maplibregl.Marker({element:el}).setLngLat(w.c).addTo(map)});
@@ -414,6 +469,13 @@ function tick(){
  if(inZ&&!inZone){say('Atenção. Você entrou em uma área restrita. Arasaka Security Perimeter.');toast('ÁREA RESTRITA - ACESSO PROIBIDO')}
  inZone=inZ;
  for(const w of stops)if(!w.done&&hav(me.c,w.c)<40){w.done=true;toast('Parada concluída');say('Parada concluída')}
+ if(spdKmh!=null)for(const r of RAD){
+  if(!(r.vel>0)||overW.has(r.id)||spdKmh<=r.vel+5)continue;
+  if(Math.abs(r.c[1]-me.c[1])>.005||Math.abs(r.c[0]-me.c[0])>.006)continue;
+  if(hav(me.c,r.c)>350)continue;
+  if(me.h!=null&&Math.abs(((brg(me.c,r.c)-me.h+540)%360)-180)>60)continue;
+  overW.add(r.id);say('Tá achando que tá em Night City? Abaixa essa velocidade.');toast('ACIMA DO LIMITE · '+r.vel+' km/h');break;
+ }
  for(const r of RAD){
   if(Math.abs(r.c[1]-me.c[1])>.005||Math.abs(r.c[0]-me.c[0])>.006)continue;const d=hav(me.c,r.c);if(d>350||alerted.has(r.id))continue;
   if(me.h!=null&&Math.abs(((brg(me.c,r.c)-me.h+540)%360)-180)>60)continue;
@@ -432,6 +494,7 @@ function tick(){
  if(off>=3&&Date.now()-lastRR>15000){lastRR=Date.now();off=0;say('Recalculando');plan()}
  followMe();
 }
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>dbg('service worker: '+e.message,1)));
 </script>
 </body>
 </html>
