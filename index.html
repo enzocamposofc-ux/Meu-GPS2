@@ -93,10 +93,15 @@ let toastT;const toast=t=>{const e=$('#toast');e.textContent=t;e.hidden=false;cl
 let VZ={name:'',rate:1,pitch:1,clips:true},AV={},VMAP={},curA=null;
 try{Object.assign(VZ,JSON.parse(localStorage.getItem('voz')||'{}'))}catch{}
 const CK=['d50','d100','d150','d200','dir','esq','leve_dir','leve_esq','fechado_dir','fechado_esq','frente','retorno','rotatoria','manter_dir','manter_esq','chegou','parada','recalculando','zona','radar','semaforo','media','acima_limite','radar_30','radar_40','radar_50','radar_60','radar_70','radar_80','radar_90','radar_100','radar_110','radar_120'];
+const VDIRS=['Voz/','voz/'];let LOC={};
 const probeClips=async()=>{
  if(!VZ.clips)return;
- try{const r=await fetch('voz/vozes.json');if(r.ok)VMAP=await r.json()}catch{}
- await Promise.all(CK.map(k=>VMAP[k]?(AV[k]=true):fetch('voz/'+k+'.mp3',{method:'HEAD'}).then(r=>{AV[k]=r.ok}).catch(()=>{AV[k]=false})));
+ await Promise.all(CK.map(async k=>{
+  for(const d of VDIRS){try{const r=await fetch(d+k+'.mp3',{method:'HEAD'});if(r.ok){LOC[k]=d+k+'.mp3';break}}catch{}}
+ }));
+ if(CK.some(k=>!LOC[k])){for(const d of VDIRS){try{const r=await fetch(d+'vozes.json');if(r.ok){VMAP=await r.json();break}}catch{}}}
+ CK.forEach(k=>{AV[k]=!!(LOC[k]||VMAP[k])});
+ try{const u=Object.values(LOC);if(u.length&&window.caches){const c=await caches.open('gpsnight-voz');await Promise.all(u.map(x=>c.match(x).then(m=>m||c.add(x))))}}catch{}
 };
 function toClips(t){
  let d='',m=t;const mm=t.match(/^Em (\d+) metros?, (.*)$/);
@@ -109,7 +114,7 @@ function tts(t){
  try{const u=new SpeechSynthesisUtterance(t),v=VZ.name&&speechSynthesis.getVoices().find(x=>x.name===VZ.name);
  u.lang=v?v.lang:'pt-BR';if(v)u.voice=v;u.rate=VZ.rate;u.pitch=VZ.pitch;speechSynthesis.speak(u)}catch{}
 }
-function playSeq(q,i,t){if(i>=q.length){curA=null;return}const a=new Audio(VMAP[q[i]]||'voz/'+q[i]+'.mp3');curA=a;a.onended=()=>playSeq(q,i+1,t);a.play().catch(()=>{curA=null;tts(t)})}
+function playSeq(q,i,t){if(i>=q.length){curA=null;return}const a=new Audio(LOC[q[i]]||VMAP[q[i]]);curA=a;a.onended=()=>playSeq(q,i+1,t);a.play().catch(()=>{curA=null;tts(t)})}
 function say(t){
  try{speechSynthesis.cancel();if(curA){curA.pause();curA=null}}catch{}
  const q=VZ.clips&&toClips(t);
@@ -302,7 +307,7 @@ function openVoice(){
  <label>Voz do sistema<select id="vzs"><option value="">Padrão do sistema</option>${vs.map(v=>`<option value="${esc(v.name)}"${v.name===VZ.name?' selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></label>
  <label>Velocidade<input id="vzr" type="range" min=".7" max="1.5" step=".05" value="${VZ.rate}"></label>
  <label>Tom<input id="vzt" type="range" min=".5" max="1.5" step=".05" value="${VZ.pitch}"></label>
- <label><input id="vzc" type="checkbox"${VZ.clips?' checked':''}> Usar minhas gravações da pasta voz/</label>
+ <label><input id="vzc" type="checkbox"${VZ.clips?' checked':''}> Usar minhas gravações (pasta Voz/ ou voz/)</label>
  <p>Gravações encontradas: ${CK.filter(k=>AV[k]).length} de ${CK.length}</p>
  <div class="row"><button class="go" onclick="vzTest()">Testar</button><button onclick="vzClose()">Fechar</button></div>`;
  $('#vz').hidden=false;
